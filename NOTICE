@@ -1,0 +1,21 @@
+NativeQcomSpmi
+Copyright (c) 2026, UniXNU contributors.
+
+The implementation is licensed under BSD-2-Clause-Patent. Hardware register
+meanings were consulted in the following sources; their original licenses
+continue to apply to those reference sources.
+
+Samsung SM7325 kernel, drivers/spmi/spmi-pmic-arb.c (GPL-2.0):
+https://github.com/Bush-cat/android_kernel_samsung_sm7325/blob/HEAD/drivers/spmi/spmi-pmic-arb.c
+Facts: v5 APID mapping and EE ownership tables, observer/read-write strides,
+command formats, completion status and peripheral IRQ registers.
+
+UniXNU-sheng, package/ButtonProbe.cpp (BSD-2-Clause-Patent) and
+package/BootResetCore.h (MIT):
+https://github.com/UniXNU/UniXNU-sheng
+Facts: v7 APID table and channel layout, PDC version-dependent enable placement,
+and GIC interrupt attachment. The implementation uses separate worker-side PMIC
+transactions and interrupt-side MMIO masking.
+
+The device repository supplies local SM-T733 MMIO and interrupt configuration.
+No vendor firmware or extracted device tree is distributed with this module.
