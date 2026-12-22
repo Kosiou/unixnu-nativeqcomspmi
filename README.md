@@ -10,6 +10,12 @@ environment. Reads, writes and masked byte updates run on threads and share one
 transaction lock. Each command transfers one through eight bytes within one
 peripheral and has a 1000-us completion budget.
 
+`native_qcom_spmi_route` reports the command and interrupt APIDs for a given
+SID and peripheral, each owning EE and the presence of a registered callback.
+Missing APIDs use -1 with owner 255. The snapshot uses the initialized table
+and the interrupt lock without accessing a peripheral or changing routing.
+Clients still need to acquire interrupt ownership through registration.
+
 One client may register each peripheral. Its callback runs in interrupt context
 or synchronously during rearm and must only schedule work. The interrupt handler
 masks that peripheral's arbiter access. The worker acknowledges, reads the PMIC

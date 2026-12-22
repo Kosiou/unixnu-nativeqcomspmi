@@ -25,7 +25,17 @@ struct NativeQcomSpmiConfig {
 
 typedef void (*NativeQcomSpmiIrq)(void *context);
 
+/* Snapshot the routing table populated at startup. This neither reserves an
+ * interrupt nor issues a PMIC transaction. An absent APID is reported as -1.
+ */
+struct NativeQcomSpmiRoute {
+    int16_t command, interrupt;
+    uint8_t ee, writeOwner, irqOwner;
+    bool registered;
+};
+
 int native_qcom_spmi_start(const struct NativeQcomSpmiConfig *config);
+int native_qcom_spmi_route(uint8_t sid, uint8_t peripheral, struct NativeQcomSpmiRoute *out);
 int native_qcom_spmi_read(uint8_t sid, uint16_t address, void *bytes, size_t count);
 int native_qcom_spmi_write(uint8_t sid, uint16_t address, const void *bytes, size_t count);
 int native_qcom_spmi_update8(uint8_t sid, uint16_t address, uint8_t mask, uint8_t value);

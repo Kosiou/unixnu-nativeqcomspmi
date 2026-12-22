@@ -241,6 +241,31 @@ extern "C" int native_qcom_spmi_start(const NativeQcomSpmiConfig *config)
     return result;
 }
 
+extern "C" int native_qcom_spmi_route(uint8_t sid, uint8_t peripheral, NativeQcomSpmiRoute *out)
+{
+    if (!out || sid > 15) {
+        return -22;
+    }
+    *out = {-1, -1, 255, 255, 255, false};
+    if (__atomic_load_n(&initState, __ATOMIC_ACQUIRE) != 2) {
+        return -6;
+    }
+    const Peripheral &entry = peripherals[(sid << 8) | peripheral];
+    IOInterruptState state = IOSimpleLockLockDisableInterrupt(irqLock);
+    out->command = entry.command;
+    out->interrupt = entry.interrupt;
+    out->ee = board.ee;
+    if (entry.command >= 0) {
+        out->writeOwner = entry.writeOwner;
+    }
+    if (entry.interrupt >= 0) {
+        out->irqOwner = entry.irqOwner;
+    }
+    out->registered = entry.callback != nullptr;
+    IOSimpleLockUnlockEnableInterrupt(irqLock, state);
+    return 0;
+}
+
 extern "C" int native_qcom_spmi_read(uint8_t sid, uint16_t address, void *bytes, size_t count)
 {
     if (__atomic_load_n(&initState, __ATOMIC_ACQUIRE) != 2) {
