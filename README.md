@@ -15,12 +15,22 @@ SID and peripheral, each owning EE and the presence of a registered callback.
 Missing APIDs use -1 with owner 255. The snapshot uses the initialized table
 and the interrupt lock without accessing a peripheral or changing routing.
 Clients still need to acquire interrupt ownership through registration.
+The registered flag also covers a registration in progress.
+`native_qcom_spmi_irq_state` snapshots the access and pending words of a
+locally owned interrupt channel under the IRQ lock. It leaves latches intact.
 
 One client may register each peripheral. Its callback runs in interrupt context
 or synchronously during rearm and must only schedule work. The interrupt handler
 masks that peripheral's arbiter access. The worker acknowledges, reads the PMIC
 state and rearms after processing. A pending edge at rearm schedules the worker
 again. The driver keeps mappings and registrations for the boot lifetime.
+
+`native_qcom_spmi_irq_register` keeps both edges for keys. The
+`native_qcom_spmi_irq_register_edges` variant selects separate rising and
+falling masks, reserves the peripheral during configuration, and publishes
+the callback only after the PMIC has accepted the settings. On failure,
+arbiter access stays off after setup begins. Clients that need reversible
+configuration save the prior PMIC settings and restore them on their thread.
 
 SM-T733 board addresses and PMIC wiring belong to the device repository's
 `package/T733PmicKeys.cpp`. Consumers include NativePmicKeys. Compile the C++

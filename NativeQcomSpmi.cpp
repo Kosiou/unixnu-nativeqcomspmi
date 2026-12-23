@@ -24,6 +24,7 @@ struct Peripheral {
     uint8_t writeOwner;
     uint8_t irqOwner;
     uint8_t bits;
+    bool configuring;
     NativeQcomSpmiIrq callback;
     void *context;
     uint32_t deliveries;
@@ -261,7 +262,28 @@ extern "C" int native_qcom_spmi_route(uint8_t sid, uint8_t peripheral, NativeQco
     if (entry.interrupt >= 0) {
         out->irqOwner = entry.irqOwner;
     }
-    out->registered = entry.callback != nullptr;
+    out->registered = entry.configuring || entry.callback != nullptr;
+    IOSimpleLockUnlockEnableInterrupt(irqLock, state);
+    return 0;
+}
+
+extern "C" int native_qcom_spmi_irq_state(uint8_t sid, uint8_t peripheral, NativeQcomSpmiIrqState *out)
+{
+    if (!out || sid > 15) {
+        return -22;
+    }
+    *out = {};
+    if (__atomic_load_n(&initState, __ATOMIC_ACQUIRE) != 2) {
+        return -6;
+    }
+    const Peripheral &entry = peripherals[(sid << 8) | peripheral];
+    if (entry.interrupt < 0 || entry.irqOwner != board.ee) {
+        return -1;
+    }
+    const uint32_t base = entry.interrupt * channelStride;
+    IOInterruptState state = IOSimpleLockLockDisableInterrupt(irqLock);
+    out->access = read32(channels, base + 0x100);
+    out->pending = read32(channels, base + 0x104);
     IOSimpleLockUnlockEnableInterrupt(irqLock, state);
     return 0;
 }
@@ -307,36 +329,57 @@ extern "C" int native_qcom_spmi_update8(uint8_t sid, uint16_t address, uint8_t m
 extern "C" int native_qcom_spmi_irq_register(uint8_t sid, uint8_t peripheral, uint8_t bits,
     NativeQcomSpmiIrq callback, void *context)
 {
-    if (initState != 2 || sid > 15 || !bits || !callback) {
+    return native_qcom_spmi_irq_register_edges(sid, peripheral, bits, bits, callback, context);
+}
+
+extern "C" int native_qcom_spmi_irq_register_edges(uint8_t sid, uint8_t peripheral, uint8_t rising,
+    uint8_t falling, NativeQcomSpmiIrq callback, void *context)
+{
+    const uint8_t bits = rising | falling;
+    if (__atomic_load_n(&initState, __ATOMIC_ACQUIRE) != 2 || sid > 15 || !bits || !callback) {
         return -22;
     }
     Peripheral &entry = peripherals[(sid << 8) | peripheral];
     if (entry.command < 0 || entry.interrupt < 0 || entry.writeOwner != board.ee || entry.irqOwner != board.ee) {
         return -1;
     }
-    if (entry.callback) {
+    IOInterruptState state = IOSimpleLockLockDisableInterrupt(irqLock);
+    if (entry.callback || entry.configuring) {
+        IOSimpleLockUnlockEnableInterrupt(irqLock, state);
         return -16;
     }
+    entry.configuring = true;
     write32(channels, entry.interrupt * channelStride + 0x100, 0);
+    IOSimpleLockUnlockEnableInterrupt(irqLock, state);
     uint16_t base = peripheral << 8;
     int result = native_qcom_spmi_write(sid, base + 0x16, &bits, 1);
-    for (unsigned offset = 0x11; !result && offset <= 0x13; ++offset) {
-        result = native_qcom_spmi_update8(sid, base + offset, bits, bits);
+    const uint8_t settings[] = {bits, rising, falling};
+    for (unsigned i = 0; !result && i < sizeof(settings); ++i) {
+        result = native_qcom_spmi_update8(sid, base + 0x11 + i, bits, settings[i]);
     }
     if (!result) {
         result = startInterrupts();
     }
+    if (!result && rising != falling) {
+        // Clear and enable in one PMIC transaction before any rearm.
+        const uint8_t start[] = {bits, bits};
+        result = native_qcom_spmi_write(sid, base + 0x14, start, sizeof(start));
+    } else if (!result) {
+        result = native_qcom_spmi_write(sid, base + 0x14, &bits, 1);
+        if (!result) {
+            result = native_qcom_spmi_write(sid, base + 0x15, &bits, 1);
+        }
+    }
+    state = IOSimpleLockLockDisableInterrupt(irqLock);
+    // Access remains closed until the worker rearms this peripheral.
+    // Failed setup must not leave a callable client behind.
     if (!result) {
-        IOInterruptState state = IOSimpleLockLockDisableInterrupt(irqLock);
         entry.bits = bits;
         entry.context = context;
         entry.callback = callback;
-        IOSimpleLockUnlockEnableInterrupt(irqLock, state);
-        result = native_qcom_spmi_write(sid, base + 0x14, &bits, 1);
     }
-    if (!result) {
-        result = native_qcom_spmi_write(sid, base + 0x15, &bits, 1);
-    }
+    entry.configuring = false;
+    IOSimpleLockUnlockEnableInterrupt(irqLock, state);
     printf("NativeQcomSpmi: PPID=%03x command=%d IRQ=%d owner=%u/%u bits=%02x result=%d\n",
         (sid << 8) | peripheral, entry.command, entry.interrupt, entry.writeOwner, entry.irqOwner, bits, result);
     return result;

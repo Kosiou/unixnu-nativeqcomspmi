@@ -34,8 +34,16 @@ struct NativeQcomSpmiRoute {
     bool registered;
 };
 
+/* Only the local interrupt owner can inspect its arbiter channel. This
+ * snapshot does not touch the peripheral, clear a latch or enable access.
+ */
+struct NativeQcomSpmiIrqState {
+    uint32_t access, pending;
+};
+
 int native_qcom_spmi_start(const struct NativeQcomSpmiConfig *config);
 int native_qcom_spmi_route(uint8_t sid, uint8_t peripheral, struct NativeQcomSpmiRoute *out);
+int native_qcom_spmi_irq_state(uint8_t sid, uint8_t peripheral, struct NativeQcomSpmiIrqState *out);
 int native_qcom_spmi_read(uint8_t sid, uint16_t address, void *bytes, size_t count);
 int native_qcom_spmi_write(uint8_t sid, uint16_t address, const void *bytes, size_t count);
 int native_qcom_spmi_update8(uint8_t sid, uint16_t address, uint8_t mask, uint8_t value);
@@ -47,6 +55,12 @@ int native_qcom_spmi_update8(uint8_t sid, uint16_t address, uint8_t mask, uint8_
  */
 int native_qcom_spmi_irq_register(uint8_t sid, uint8_t peripheral, uint8_t bits,
     NativeQcomSpmiIrq callback, void *context);
+/* The union of the two masks is the client's set of peripheral bits.
+ * A bit present in both masks gets both edges. Callbacks and context must
+ * remain valid for the lifetime of the boot, including failed setup.
+ */
+int native_qcom_spmi_irq_register_edges(uint8_t sid, uint8_t peripheral, uint8_t rising,
+    uint8_t falling, NativeQcomSpmiIrq callback, void *context);
 int native_qcom_spmi_irq_ack(uint8_t sid, uint8_t peripheral);
 void native_qcom_spmi_irq_mask(uint8_t sid, uint8_t peripheral);
 bool native_qcom_spmi_irq_rearm(uint8_t sid, uint8_t peripheral);
